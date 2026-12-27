@@ -41,6 +41,11 @@ INDEXES: dict[str, list[IndexModel]] = {
     "giftcard_orders": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "brand_logos": [IndexModel([("brand_key", ASCENDING), ("created_at", DESCENDING)], name="brand_created")],
     "order_claims": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
+    "clicks": [
+        IndexModel([("click_id", ASCENDING)], name="click_id", unique=True),
+        IndexModel([("user_phone", ASCENDING), ("clicked_at", DESCENDING)], name="user_clicked"),
+        IndexModel([("brand_slug", ASCENDING), ("clicked_at", DESCENDING)], name="brand_clicked"),
+    ],
 }
 
 
@@ -293,6 +298,43 @@ async def logout(authorization: Optional[str] = Header(None)):
     if authorization and authorization.startswith("Bearer "):
         await db.sessions.delete_one({"token": authorization[7:]})
     return {"ok": True}
+
+
+# ---------- Affiliate clicks ----------
+class ClickIn(BaseModel):
+    slug: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")
+
+
+class ClickOut(BaseModel):
+    click_id: str
+    brand: str
+    url: str
+    timestamp: str
+
+
+@api.post("/clicks", response_model=ClickOut)
+async def create_click(body: ClickIn, user=Depends(current_user)):
+    brand = await db.brands.find_one(
+        {"slug": body.slug, "active": True, "deleted": {"$ne": True}},
+        {"_id": 0, "slug": 1, "name": 1, "trackier_url": 1},
+    )
+    if not brand:
+        raise HTTPException(404, "Brand not found")
+    redirect_url = (brand.get("trackier_url") or "").strip()
+    if not redirect_url:
+        raise HTTPException(409, "Cashback tracking is not available for this brand yet")
+    click_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    record = {
+        "click_id": click_id,
+        "user_phone": user["phone"],
+        "brand_slug": brand["slug"],
+        "brand_name": brand["name"],
+        "redirect_url": redirect_url,
+        "clicked_at": timestamp,
+    }
+    await db.clicks.insert_one(record.copy())
+    return ClickOut(click_id=click_id, brand=brand["name"], url=redirect_url, timestamp=timestamp)
 
 
 # ---------- Reviews ----------

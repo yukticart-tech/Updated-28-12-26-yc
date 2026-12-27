@@ -2,8 +2,9 @@ const NUMBER = process.env.REACT_APP_WHATSAPP_NUMBER;
 const MESSAGE = "Hi YuktiCart support, I need your help.";
 
 export default function WhatsAppButton() {
-  if (!NUMBER) return null;
-  const href = `https://wa.me/${NUMBER}?text=${encodeURIComponent(MESSAGE)}`;
+  const digits = (NUMBER || "").replace(/\D/g, "");
+  if (!/^\d{10,15}$/.test(digits)) return null;
+  const href = `https://wa.me/${digits}?text=${encodeURIComponent(MESSAGE)}`;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer" data-testid="whatsapp-float-btn" aria-label="Chat with YuktiCart support on WhatsApp"
       className="group fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-[#25D366] p-3.5 text-white shadow-[0_14px_34px_-10px_rgba(37,211,102,0.7)] transition-transform duration-300 hover:scale-105 sm:bottom-6 sm:right-6">

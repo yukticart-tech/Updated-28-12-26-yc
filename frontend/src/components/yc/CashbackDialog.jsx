@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShoppingCart, Timer, Ban, Tag, MousePointerClick, ShieldAlert } from "lucide-react";
-import { toast } from "sonner";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { trackingTime, CONFIRMATION_DAYS } from "@/data/brands";
@@ -20,8 +19,7 @@ export default function CashbackDialog({ brand, cb, open, onOpenChange }) {
   const go = () => {
     setAgree(false);
     onOpenChange(false);
-    if (brand.trackier_url) { nav(`/go/${brand.slug}`); return; }
-    toast.success(`Tracked ${brand.name} visits go live at launch. Your up to ${cb}% cashback rate is noted.`);
+    nav(`/go/${brand.slug}`);
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { setAgree(false); onOpenChange(o); }}>
