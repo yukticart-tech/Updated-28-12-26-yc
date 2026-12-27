@@ -188,7 +188,7 @@ def build_affiliate_router(db, current_user, admin_user) -> APIRouter:
         timestamp = now_iso()
         doc = {
             "click_id": click_id,
-            "user_id": user["phone"],
+            "user_id": user["user_id"],
             "brand_slug": brand["slug"],
             "network_name": settings["network_name"],
             "timestamp": timestamp,

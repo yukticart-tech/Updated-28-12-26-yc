@@ -57,8 +57,9 @@ def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> A
 
     @router.get("/wallet", response_model=WalletOut)
     async def wallet(user=Depends(current_user)):
-        user_id = user["phone"]
-        own = {"user_phone": user_id}
+        user_id = user["user_id"]
+        phone = user["phone"]
+        own = {"user_phone": phone}
         public = {"_id": 0, "user_phone": 0}
         txs = await db.wallet_transactions.find({"user_id": user_id, "type": "cashback"}, {"_id": 0}).sort("created_at", DESCENDING).to_list(500)
         cashback = [{
@@ -70,9 +71,9 @@ def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> A
         selections = await db.wallet_selections.find(own, public).sort("created_at", DESCENDING).to_list(200)
         claims = await db.order_claims.find(own, {**public, "order_id_normalized": 0, "duplicate_claim_id": 0}).sort("created_at", DESCENDING).to_list(200)
         if not user.get("gc_seeded"):
-            claimed = await db.users.update_one({"phone": user_id, "gc_seeded": {"$ne": True}}, {"$set": {"gc_seeded": True}})
+            claimed = await db.users.update_one({"phone": phone, "gc_seeded": {"$ne": True}}, {"$set": {"gc_seeded": True}})
             if claimed.modified_count == 1:
-                await seed_giftcard_orders(user_id)
+                await seed_giftcard_orders(phone)
         orders = await db.giftcard_orders.find(own, public).sort("created_at", DESCENDING).to_list(200)
         totals = await balances(db, user_id)
         return WalletOut(pending_total=totals["pending"], confirmed_total=totals["confirmed"],
@@ -81,7 +82,7 @@ def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> A
 
     @router.post("/wallet/withdraw", response_model=WithdrawalOut)
     async def request_withdrawal(body: WithdrawIn, user=Depends(current_user)):
-        user_id = user["phone"]
+        user_id = user["user_id"]
         amount = money(body.amount)
         async with wallet_lock(db, user_id):
             totals = await balances(db, user_id)
@@ -92,7 +93,7 @@ def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> A
                 "type": "withdrawal", "status": "requested", "created_at": now_iso(),
             }
             await db.wallet_transactions.insert_one(doc.copy())
-            await db.users.update_one({"phone": user_id}, {"$set": {"upi_id": body.upi_id}})
+            await db.users.update_one({"phone": user["phone"]}, {"$set": {"upi_id": body.upi_id}})
         return WithdrawalOut(**doc)
 
     @router.get("/admin/withdrawals", response_model=list[WithdrawalOut])

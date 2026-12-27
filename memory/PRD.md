@@ -23,6 +23,11 @@ React 19 (CRA+craco, Tailwind, shadcn) · FastAPI + Motor/MongoDB · Emergent Ob
 - Claims now match same-user/same-brand clicks from the prior 30 days and flag normalized duplicate Order IDs without cross-user ID leakage
 - Added admin APIs for affiliate settings, clicks, postback logs, claims and withdrawals; affiliate configuration remains hidden from the public catalog
 - Focused independent regression: 14/14 affiliate cashback tests passed after malformed-postback and claim-privacy fixes
+- Added immutable, unique indexed IDs in `YC-XXXXXX` format for new users and backfilled every existing user; linked clicks/ledger/claims/reviews now use the permanent ID
+- Added current-admin-only User-360 APIs: explicit user search plus complete profile, ledger balances/history, clicks, claims, withdrawals and reviews
+- Added an existing-style Users search/detail tab inside `/admin`; public pages, fonts and colors remain unchanged
+- User-360 does not list users before search, returns complete uncapped histories, and exposes no Mongo `_id` values
+- Focused independent verification passed: 8/8 User-360 tests plus desktop/mobile admin browser flows
 
 ## Open items
 - P1: Configure each brand through `/api/admin/brands/{slug}/affiliate` with its real network template, sub-ID parameter, commission share and cap

@@ -7,7 +7,7 @@ import secrets
 from contextlib import suppress
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Header, File, UploadFile, Response
@@ -18,6 +18,7 @@ from catalog import CATALOG_INDEXES, build_catalog_router, seed_catalog
 from affiliate import AFFILIATE_INDEXES, build_affiliate_router
 from claims import CLAIM_INDEXES, build_claims_router
 from wallet import build_wallet_router
+from admin_users import ADMIN_USER_INDEXES, assign_user_id, backfill_user_ids, build_admin_users_router, create_user, migrate_user_links
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, field_validator
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -29,6 +30,7 @@ load_dotenv(ROOT_DIR / '.env')
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
 db = client[os.environ['DB_NAME']]
 ADMIN_PHONES = {p.strip() for p in os.environ.get('ADMIN_PHONES', '').split(',') if p.strip()}
+SUPER_ADMIN_PHONE = os.environ['SUPER_ADMIN_PHONE']
 
 INDEXES: dict[str, list[IndexModel]] = {
     "otps": [IndexModel([("phone", ASCENDING)], name="phone", unique=True)],
@@ -38,6 +40,7 @@ INDEXES: dict[str, list[IndexModel]] = {
         IndexModel([("id", ASCENDING)], name="id", unique=True),
         IndexModel([("status", ASCENDING), ("created_at", DESCENDING)], name="status_created"),
         IndexModel([("user_phone", ASCENDING)], name="user_phone"),
+        IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_id_created"),
     ],
     "wallet_selections": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "wallet_cashback": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
@@ -47,7 +50,7 @@ INDEXES: dict[str, list[IndexModel]] = {
 
 
 async def ensure_indexes() -> None:
-    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES}
+    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES, **ADMIN_USER_INDEXES}
     for collection, models in indexes.items():
         for model in models:
             try:
@@ -131,6 +134,12 @@ async def admin_user(user=Depends(current_user)):
     return user
 
 
+async def super_admin_user(user=Depends(current_user)):
+    if user["phone"] != SUPER_ADMIN_PHONE or not user["is_admin"]:
+        raise HTTPException(403, "Super admin only")
+    return user
+
+
 @api.post("/auth/otp/request")
 async def request_otp(body: OtpRequest):
     otp = f"{secrets.randbelow(10000):04d}"
@@ -177,8 +186,11 @@ async def verify_otp(body: OtpVerify):
     await db.otps.delete_one({"phone": body.phone})
     existing = await db.users.find_one({"phone": body.phone})
     if not existing:
-        await db.users.insert_one({"phone": body.phone, "created_at": now_iso()})
+        await create_user(db, body.phone, now_iso())
         await seed_wallet(body.phone)
+    else:
+        user_id = await assign_user_id(db, body.phone)
+        await migrate_user_links(db, body.phone, user_id)
     token = secrets.token_urlsafe(32)
     await db.sessions.insert_one({"token": token, "phone": body.phone, "created_at": now_iso()})
     user = await db.users.find_one({"phone": body.phone}, {"_id": 0})
@@ -190,7 +202,8 @@ GENDERS = ("Female", "Male", "Other", "Prefer not to say")
 
 
 def user_out(user):
-    return {"phone": user["phone"], "is_admin": user["phone"] in ADMIN_PHONES,
+    return {"user_id": user.get("user_id", ""), "phone": user["phone"], "is_admin": user["phone"] in ADMIN_PHONES,
+            "is_super_admin": user["phone"] == SUPER_ADMIN_PHONE,
             **{k: user.get(k, "") for k in PROFILE_FIELDS}, "age": user.get("age"),
             "profile_complete": bool(user.get("signup_completed_at")), "created_at": user.get("created_at")}
 
@@ -322,7 +335,7 @@ async def my_reviews(user=Depends(current_user)):
 @api.post("/reviews")
 async def create_review(body: ReviewIn, user=Depends(current_user)):
     doc = {**body.model_dump(), "id": str(uuid.uuid4()), "status": "pending", "seed": False,
-           "user_phone": user["phone"], "created_at": now_iso()}
+           "user_id": user["user_id"], "user_phone": user["phone"], "created_at": now_iso()}
     await db.reviews.insert_one(doc)
     return clean(doc)
 
@@ -433,6 +446,7 @@ app.include_router(build_catalog_router(db, admin_user))
 app.include_router(build_affiliate_router(db, current_user, admin_user))
 app.include_router(build_wallet_router(db, current_user, admin_user, seed_giftcard_orders))
 app.include_router(build_claims_router(db, current_user, admin_user))
+app.include_router(build_admin_users_router(db, super_admin_user, ADMIN_PHONES))
 
 app.add_middleware(
     CORSMiddleware,
@@ -447,6 +461,7 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 
 @app.on_event("startup")
 async def startup():
+    await backfill_user_ids(db)
     app.state.index_task = asyncio.create_task(ensure_indexes())
     await seed_reviews()
     await seed_catalog(db)

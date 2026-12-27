@@ -10,8 +10,9 @@ import BrandsAdmin from "@/components/admin/BrandsAdmin";
 import { SectionsAdmin, CategoriesAdmin } from "@/components/admin/ContentAdmin";
 import SpotlightAdmin from "@/components/admin/SpotlightAdmin";
 import OrderClaimsAdmin from "@/components/admin/OrderClaimsAdmin";
+import UsersAdmin from "@/components/admin/UsersAdmin";
 
-const TABS = [["brands", "Brands"], ["spotlight", "Brand Spotlight"], ["sections", "Home Sections"], ["categories", "Categories"], ["reviews", "Reviews"], ["claims", "Order Claims"]];
+const BASE_TABS = [["brands", "Brands"], ["spotlight", "Brand Spotlight"], ["sections", "Home Sections"], ["categories", "Categories"], ["reviews", "Reviews"], ["claims", "Order Claims"]];
 const trig = "rounded-full px-4 py-2 text-sm font-semibold text-[#475569] data-[state=active]:bg-[#172536] data-[state=active]:text-white data-[state=active]:shadow-none dark:data-[state=active]:bg-[#F7B282] dark:data-[state=active]:text-[#172536]";
 
 const Gate = ({ title, text, action }) => (
@@ -44,6 +45,7 @@ export default function AdminPage() {
   if (!user) return <Gate title="Admin panel" text="Sign in with an admin mobile number to manage YuktiCart."
     action={<button data-testid="admin-signin-btn" onClick={() => requireAuth(() => {})} className="mt-6 rounded-full bg-[#172536] px-6 py-3 text-sm font-semibold text-white">Sign in</button>} />;
   if (!user.is_admin) return <Gate title="Admins only" text="This account does not have access to the admin panel." />;
+  const tabs = user.is_super_admin ? [["users", "Users"], ...BASE_TABS] : BASE_TABS;
 
   return (
     <main data-testid="admin-page" className="mx-auto max-w-7xl px-5 pb-24 pt-32 sm:px-8">
@@ -52,7 +54,7 @@ export default function AdminPage() {
       <p className="mt-2 max-w-2xl text-[#475569]">Changes save to the database and show on the site straight away. Empty images fall back to the built-in defaults.</p>
       <Tabs defaultValue="brands" className="mt-8">
         <TabsList className="h-auto flex-wrap justify-start gap-1 rounded-full border border-[#E2DDD6] bg-white p-1.5">
-          {TABS.map(([v, l]) => <TabsTrigger key={v} value={v} data-testid={`admin-tab-${v}`} className={trig}>{l}</TabsTrigger>)}
+          {tabs.map(([v, l]) => <TabsTrigger key={v} value={v} data-testid={`admin-tab-${v}`} className={trig}>{l}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="reviews" className="mt-6"><AdminModeration /></TabsContent>
         <TabsContent value="brands" className="mt-6">
@@ -68,6 +70,7 @@ export default function AdminPage() {
           {data ? <CategoriesAdmin categories={data.categories} onSaved={onSaved} /> : <p className="text-sm text-[#64748B]">Loading…</p>}
         </TabsContent>
         <TabsContent value="claims" className="mt-6"><OrderClaimsAdmin /></TabsContent>
+        {user.is_super_admin && <TabsContent value="users" className="mt-6"><UsersAdmin /></TabsContent>}
       </Tabs>
     </main>
   );

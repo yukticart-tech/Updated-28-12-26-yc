@@ -13,6 +13,7 @@ from ledger import now_iso
 CLAIM_INDEXES = {
     "order_claims": [
         IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created"),
+        IndexModel([("user_id", ASCENDING), ("created_at", DESCENDING)], name="user_id_created"),
         IndexModel([("order_id_normalized", ASCENDING), ("created_at", DESCENDING)], name="order_created"),
     ],
 }
@@ -78,13 +79,13 @@ def build_claims_router(db, current_user, admin_user) -> APIRouter:
             {"$or": [{"order_id_normalized": normalized}, {"order_id": body.order_id}]}, {"_id": 0, "id": 1})
         cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
         click = await db.clicks.find_one(
-            {"user_id": user["phone"], "brand_slug": brand["slug"], "timestamp": {"$gte": cutoff}},
+            {"user_id": user["user_id"], "brand_slug": brand["slug"], "timestamp": {"$gte": cutoff}},
             {"_id": 0, "click_id": 1}, sort=[("timestamp", DESCENDING)],
         )
         doc = {
             "id": str(uuid.uuid4()), "store": brand["name"], "brand_slug": brand["slug"],
             "order_id": body.order_id, "order_id_normalized": normalized, "amount": body.amount,
-            "user_phone": user["phone"], "status": "Under review",
+            "user_id": user["user_id"], "user_phone": user["phone"], "status": "Under review",
             "is_duplicate": bool(duplicate), "duplicate_claim_id": duplicate.get("id") if duplicate else None,
             "click_matched": bool(click), "matched_click_id": click.get("click_id") if click else None,
             "created_at": now_iso(),
