@@ -1,0 +1,32 @@
+{
+  "summary": "Backend-only public API regression completed: 12/14 tests passed. Confirmed cross-user claim-ID disclosure in wallet and malformed postback JSON returning HTTP 500. No application functionality changed.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/wallet", "issue": "order_claims includes duplicate_claim_id equal to another user's original claim ID. POST claim correctly hides this field, but wallet exposes it.", "priority": "HIGH"},
+      {"endpoint": "POST /api/postback/{network}", "issue": "Malformed application/json body returns HTTP 500 instead of 400/422 and bypasses raw log creation. Reproduced twice; backend logs show uncaught JSONDecodeError.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_affiliate_cashback.py", "/app/test_reports/pytest/affiliate_results.xml"],
+  "action_items": [
+    "Use a shopper-safe claim schema or exclude duplicate_claim_id when returning wallet.order_claims.",
+    "Catch JSON decoding errors in request_payload; return structured 400/422 and record a sanitized failed postback log.",
+    "Review withdrawal reservation atomicity and remove the 10000-row cap from monetary balance computation.",
+    "Rerun the focused regression module after fixes. Restore valid temporary admin fixture if future runs should use phone 7000000042."
+  ],
+  "critical_code_review_comments": [
+    "wallet.py:83 excludes order_id_normalized but not duplicate_claim_id; WalletOut.order_claims is list[dict], bypassing ClaimUserOut's privacy filtering. Confirmed through public API.",
+    "affiliate.py:166 awaits request.json() without catching JSONDecodeError. Parsing occurs before postback log insertion at line 221. Confirmed through HTTP response and backend stack trace.",
+    "Static review only, not concurrency-tested: wallet.py:97-110 computes balance, increments user wallet_version, then inserts reservation separately. A second request loading the incremented version before insertion can still see the old balance. Use an atomic reservation mechanism/transaction.",
+    "Static review only: wallet.py:16 uses to_list(10000) for monetary totals, silently ignoring later transactions once an account exceeds 10000 ledger rows. Use database aggregation without truncation."
+  ],
+  "updated_files": ["/app/backend/tests/test_affiliate_cashback.py", "/app/test_reports/iteration_1.json"],
+  "success_rate": {"backend": "85.7% (12/14)", "frontend": "Not tested; backend-only request"},
+  "test_credentials": "Read /app/memory/test_credentials.md before auth. Temporary admin 7000000042 was not a completed admin, so used documented admin 9156968318 without changing its profile, role or password. Created two isolated TEST_ shopper accounts per executed run. Authentication is DEMO OTP (MOCKED SMS delivery); affiliate and wallet APIs were not mocked.",
+  "seed_data_creation": "No seed/reset scripts executed. Normal OTP and wallet APIs automatically create legacy cashback samples/gift-card previews. All generated shopper accounts, their records, test brand, clicks, claims, ledger entries and identified postback logs were cleaned by exact run-owned IDs. Protected credential accounts were not deleted or modified by cleanup; logging into the temporary phone can create an incomplete account through normal auth behavior.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_affiliate_cashback.py -v --tb=short --junitxml=/app/test_reports/pytest/affiliate_results.xml. Tests share module state and should run together. Initial 14 skips were due to unusable temporary admin; fallback to documented admin enabled full testing. A first lookback failure was test isolation (another fresh click); corrected to age all run-owned other-user clicks. Final results: 12 passed, 2 reproduced failures. Verified completed-user click authorization, tracking query replacement, catalog secrecy, GET/POST secret protection/redaction, unknown click/network, invalid commission, status-update idempotency, commission cap, transaction conflicts, ledger-only wallet, min/UPI/overbalance validation, reservation, approve/pay/UTR/reject transitions, latest click and 31-day exclusion, duplicate detection, admin list/actions and shopper denial. Storage and frontend intentionally out of scope. No flaky failures observed.",
+  "rca of the issue": "Claim leak reproduction: user A submits TEST order; user B submits same ID in lowercase; creation response hides original claim ID, but B's GET wallet returns order_claims[].duplicate_claim_id matching A's ID. Malformed JSON reproduction: authorized POST postback with Content-Type application/json and body {\"broken\": returns 500; request_payload raises before validation/auth logging. Fixes should preserve sanitized logging and shopper-safe response filtering."
+}

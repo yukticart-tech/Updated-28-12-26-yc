@@ -15,6 +15,9 @@ import requests
 from starlette.concurrency import run_in_threadpool
 from storage import APP_NAME, get_object, put_object
 from catalog import CATALOG_INDEXES, build_catalog_router, seed_catalog
+from affiliate import AFFILIATE_INDEXES, build_affiliate_router
+from claims import CLAIM_INDEXES, build_claims_router
+from wallet import build_wallet_router
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, field_validator
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -40,17 +43,12 @@ INDEXES: dict[str, list[IndexModel]] = {
     "wallet_cashback": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "giftcard_orders": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "brand_logos": [IndexModel([("brand_key", ASCENDING), ("created_at", DESCENDING)], name="brand_created")],
-    "order_claims": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
-    "clicks": [
-        IndexModel([("click_id", ASCENDING)], name="click_id", unique=True),
-        IndexModel([("user_phone", ASCENDING), ("clicked_at", DESCENDING)], name="user_clicked"),
-        IndexModel([("brand_slug", ASCENDING), ("clicked_at", DESCENDING)], name="brand_clicked"),
-    ],
 }
 
 
 async def ensure_indexes() -> None:
-    for collection, models in {**INDEXES, **CATALOG_INDEXES}.items():
+    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES}
+    for collection, models in indexes.items():
         for model in models:
             try:
                 await db[collection].create_indexes([model])
@@ -300,43 +298,6 @@ async def logout(authorization: Optional[str] = Header(None)):
     return {"ok": True}
 
 
-# ---------- Affiliate clicks ----------
-class ClickIn(BaseModel):
-    slug: str = Field(min_length=1, max_length=40, pattern=r"^[a-z0-9-]+$")
-
-
-class ClickOut(BaseModel):
-    click_id: str
-    brand: str
-    url: str
-    timestamp: str
-
-
-@api.post("/clicks", response_model=ClickOut)
-async def create_click(body: ClickIn, user=Depends(current_user)):
-    brand = await db.brands.find_one(
-        {"slug": body.slug, "active": True, "deleted": {"$ne": True}},
-        {"_id": 0, "slug": 1, "name": 1, "trackier_url": 1},
-    )
-    if not brand:
-        raise HTTPException(404, "Brand not found")
-    redirect_url = (brand.get("trackier_url") or "").strip()
-    if not redirect_url:
-        raise HTTPException(409, "Cashback tracking is not available for this brand yet")
-    click_id = str(uuid.uuid4())
-    timestamp = now_iso()
-    record = {
-        "click_id": click_id,
-        "user_phone": user["phone"],
-        "brand_slug": brand["slug"],
-        "brand_name": brand["name"],
-        "redirect_url": redirect_url,
-        "clicked_at": timestamp,
-    }
-    await db.clicks.insert_one(record.copy())
-    return ClickOut(click_id=click_id, brand=brand["name"], url=redirect_url, timestamp=timestamp)
-
-
 # ---------- Reviews ----------
 class ReviewIn(BaseModel):
     name: str = Field(min_length=2, max_length=60)
@@ -391,30 +352,6 @@ class SelectionIn(BaseModel):
     stackable: bool = True
 
 
-class OrderClaimIn(BaseModel):
-    store: str = Field(min_length=1, max_length=60)
-    order_id: str = Field(min_length=4, max_length=60)
-    amount: float = Field(gt=0, le=1000000)
-
-
-@api.get("/wallet")
-async def wallet(user=Depends(current_user)):
-    q = {"user_phone": user["phone"]}
-    proj = {"_id": 0, "user_phone": 0}
-    cashback = await db.wallet_cashback.find(q, proj).sort("created_at", -1).to_list(200)
-    selections = await db.wallet_selections.find(q, proj).sort("created_at", -1).to_list(200)
-    claims = await db.order_claims.find(q, proj).sort("created_at", -1).to_list(200)
-    if not user.get("gc_seeded"):
-        claim = await db.users.update_one({"phone": user["phone"], "gc_seeded": {"$ne": True}}, {"$set": {"gc_seeded": True}})
-        if claim.modified_count == 1:
-            await seed_giftcard_orders(user["phone"])
-    orders = await db.giftcard_orders.find(q, proj).sort("created_at", -1).to_list(200)
-    pending = sum(c["amount"] for c in cashback if c["status"] == "Pending")
-    confirmed = sum(c["amount"] for c in cashback if c["status"] == "Confirmed")
-    return {"pending_total": round(pending, 2), "confirmed_total": round(confirmed, 2),
-            "cashback": cashback, "selections": selections, "order_claims": claims, "giftcard_orders": orders}
-
-
 @api.post("/wallet/selections")
 async def add_selection(body: SelectionIn, user=Depends(current_user)):
     pay = body.face_value * (1 - body.discount_pct / 100)
@@ -432,16 +369,6 @@ async def delete_selection(sel_id: str, user=Depends(current_user)):
     if res.deleted_count == 0:
         raise HTTPException(404, "Selection not found")
     return {"ok": True}
-
-
-@api.post("/wallet/order-claims")
-async def add_claim(body: OrderClaimIn, user=Depends(current_user)):
-    doc = {**body.model_dump(), "id": str(uuid.uuid4()), "user_phone": user["phone"],
-           "status": "Under review", "created_at": now_iso()}
-    await db.order_claims.insert_one(doc)
-    doc.pop("user_phone")
-    return clean(doc)
-
 
 
 LOGO_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
@@ -503,6 +430,9 @@ async def upload_brand_logo(brand_key: str, file: UploadFile = File(...), user=D
 
 app.include_router(api)
 app.include_router(build_catalog_router(db, admin_user))
+app.include_router(build_affiliate_router(db, current_user, admin_user))
+app.include_router(build_wallet_router(db, current_user, admin_user, seed_giftcard_orders))
+app.include_router(build_claims_router(db, current_user, admin_user))
 
 app.add_middleware(
     CORSMiddleware,

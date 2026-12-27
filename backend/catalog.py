@@ -225,7 +225,8 @@ def build_catalog_router(db, admin_user) -> APIRouter:
 
     @r.get("/catalog")
     async def catalog():
-        brands = await db.brands.find({"active": True, "deleted": {"$ne": True}}, {**no_id, "trackier_url": 0}).sort("order", 1).to_list(500)
+        brands = await db.brands.find({"active": True, "deleted": {"$ne": True}}, {**no_id, "trackier_url": 0, "affiliate": 0,
+                                                                                   "affiliate_updated_at": 0, "affiliate_updated_by": 0}).sort("order", 1).to_list(500)
         categories = await db.categories.find({"active": True}, no_id).sort("order", 1).to_list(100)
         return {"brands": brands, "categories": categories}
 
@@ -343,25 +344,6 @@ def build_catalog_router(db, admin_user) -> APIRouter:
     @r.put("/admin/banners/{key}")
     async def update_banner(key: str, body: ContentUpdate, user=Depends(admin_user)):
         return await update_one("banners", "key", key, body)
-
-    @r.get("/admin/order-claims")
-    async def admin_claims(status: Optional[str] = None, user=Depends(admin_user)):
-        q = {"status": status} if status else {}
-        return await db.order_claims.find(q, no_id).sort("created_at", -1).to_list(300)
-
-    @r.post("/admin/order-claims/{claim_id}/{action}")
-    async def act_claim(claim_id: str, action: str, user=Depends(admin_user)):
-        status = {"approve": "Approved", "reject": "Rejected"}.get(action)
-        if not status:
-            raise HTTPException(400, "Unknown action")
-        if not await db.order_claims.find_one({"id": claim_id}, {"_id": 1}):
-            raise HTTPException(404, "Claim not found")
-        doc = await db.order_claims.find_one_and_update(
-            {"id": claim_id, "status": "Under review"}, {"$set": {"status": status, "reviewed_at": now_iso(), "reviewed_by": user["phone"]}},
-            projection=no_id, return_document=True)
-        if not doc:
-            raise HTTPException(409, "This claim was already reviewed")
-        return doc
 
     return r
 

@@ -15,9 +15,18 @@ React 19 (CRA+craco, Tailwind, shadcn) · FastAPI + Motor/MongoDB · Emergent Ob
 - Added quoted `ADMIN_PHONES` and `REACT_APP_WHATSAPP_NUMBER` placeholders; WhatsApp stays hidden until a valid number is supplied
 - Configured phone `9156968318` as the admin account
 - Focused verification passed: click endpoint no-link and happy paths, MongoDB click indexes/log record, browser CTA-to-redirect-screen flow, storage round-trip, API/frontend health
+- Built modular affiliate cashback backend modules: `affiliate.py`, `ledger.py`, `wallet.py`, and `claims.py`
+- Click tracking now stores user/brand/network/status and appends each generated click ID using the brand-configured sub-ID query parameter
+- Added authenticated GET/POST affiliate postbacks with sanitized raw logs, transaction idempotency, commission-based cashback rates/caps, and pending/confirmed/rejected ledger updates
+- Wallet balances now derive only from `wallet_transactions`; legacy preview cashback stays stored but is excluded
+- Added manual UPI withdrawal requests (₹10 minimum), atomic wallet locking, admin approval/rejection, paid status and UTR recording
+- Claims now match same-user/same-brand clicks from the prior 30 days and flag normalized duplicate Order IDs without cross-user ID leakage
+- Added admin APIs for affiliate settings, clicks, postback logs, claims and withdrawals; affiliate configuration remains hidden from the public catalog
+- Focused independent regression: 14/14 affiliate cashback tests passed after malformed-postback and claim-privacy fixes
 
 ## Open items
-- P1: Add each brand's real HTTPS `trackier_url` in admin before enabling live redirects; currently no brand has one configured
+- P1: Configure each brand through `/api/admin/brands/{slug}/affiliate` with its real network template, sub-ID parameter, commission share and cap
+- P1: Give each affiliate network the configured `POSTBACK_SECRET` and its `/api/postback/{network}` URL
 - P2: Replace `REACT_APP_WHATSAPP_NUMBER` placeholder with the support WhatsApp number (country code included)
 - P2: OTP is demo (returned in API response, no SMS)
 - P2: Wallet entries remain sample preview data until live affiliate postbacks are integrated
