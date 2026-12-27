@@ -52,7 +52,7 @@ class WithdrawalAction(BaseModel):
     utr: Optional[str] = Field(default=None, max_length=60)
 
 
-def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> APIRouter:
+def build_wallet_router(db, current_user, admin_user) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     @router.get("/wallet", response_model=WalletOut)
@@ -70,11 +70,9 @@ def build_wallet_router(db, current_user, admin_user, seed_giftcard_orders) -> A
         withdrawals = await db.wallet_transactions.find({"user_id": user_id, "type": "withdrawal"}, {"_id": 0}).sort("created_at", DESCENDING).to_list(200)
         selections = await db.wallet_selections.find(own, public).sort("created_at", DESCENDING).to_list(200)
         claims = await db.order_claims.find(own, {**public, "order_id_normalized": 0, "duplicate_claim_id": 0}).sort("created_at", DESCENDING).to_list(200)
-        if not user.get("gc_seeded"):
-            claimed = await db.users.update_one({"phone": phone, "gc_seeded": {"$ne": True}}, {"$set": {"gc_seeded": True}})
-            if claimed.modified_count == 1:
-                await seed_giftcard_orders(phone)
-        orders = await db.giftcard_orders.find(own, public).sort("created_at", DESCENDING).to_list(200)
+        orders = await db.gift_card_orders.find(
+            {"user_id": user_id, "order_id": {"$exists": True}}, {"_id": 0},
+        ).sort("created_at", DESCENDING).to_list(200)
         totals = await balances(db, user_id)
         return WalletOut(pending_total=totals["pending"], confirmed_total=totals["confirmed"],
                          withdrawn_total=totals["withdrawn"], cashback=cashback, withdrawals=withdrawals,

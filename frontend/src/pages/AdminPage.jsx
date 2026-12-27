@@ -11,8 +11,9 @@ import { SectionsAdmin, CategoriesAdmin } from "@/components/admin/ContentAdmin"
 import SpotlightAdmin from "@/components/admin/SpotlightAdmin";
 import OrderClaimsAdmin from "@/components/admin/OrderClaimsAdmin";
 import UsersAdmin from "@/components/admin/UsersAdmin";
+import GiftCardOrdersAdmin from "@/components/admin/GiftCardOrdersAdmin";
 
-const BASE_TABS = [["brands", "Brands"], ["spotlight", "Brand Spotlight"], ["sections", "Home Sections"], ["categories", "Categories"], ["reviews", "Reviews"], ["claims", "Order Claims"]];
+const BASE_TABS = [["brands", "Brands"], ["giftcards", "Gift Card Orders"], ["spotlight", "Brand Spotlight"], ["sections", "Home Sections"], ["categories", "Categories"], ["reviews", "Reviews"], ["claims", "Order Claims"]];
 const trig = "rounded-full px-4 py-2 text-sm font-semibold text-[#475569] data-[state=active]:bg-[#172536] data-[state=active]:text-white data-[state=active]:shadow-none dark:data-[state=active]:bg-[#F7B282] dark:data-[state=active]:text-[#172536]";
 
 const Gate = ({ title, text, action }) => (
@@ -70,6 +71,7 @@ export default function AdminPage() {
           {data ? <CategoriesAdmin categories={data.categories} onSaved={onSaved} /> : <p className="text-sm text-[#64748B]">Loading…</p>}
         </TabsContent>
         <TabsContent value="claims" className="mt-6"><OrderClaimsAdmin /></TabsContent>
+        <TabsContent value="giftcards" className="mt-6"><GiftCardOrdersAdmin /></TabsContent>
         {user.is_super_admin && <TabsContent value="users" className="mt-6"><UsersAdmin /></TabsContent>}
       </Tabs>
     </main>

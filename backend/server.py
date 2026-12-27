@@ -19,6 +19,7 @@ from affiliate import AFFILIATE_INDEXES, build_affiliate_router
 from claims import CLAIM_INDEXES, build_claims_router
 from wallet import build_wallet_router
 from admin_users import ADMIN_USER_INDEXES, assign_user_id, backfill_user_ids, build_admin_users_router, create_user, migrate_user_links
+from giftcards import GIFT_CARD_INDEXES, build_giftcard_router
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, field_validator
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -44,13 +45,12 @@ INDEXES: dict[str, list[IndexModel]] = {
     ],
     "wallet_selections": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "wallet_cashback": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
-    "giftcard_orders": [IndexModel([("user_phone", ASCENDING), ("created_at", DESCENDING)], name="user_created")],
     "brand_logos": [IndexModel([("brand_key", ASCENDING), ("created_at", DESCENDING)], name="brand_created")],
 }
 
 
 async def ensure_indexes() -> None:
-    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES, **ADMIN_USER_INDEXES}
+    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES, **ADMIN_USER_INDEXES, **GIFT_CARD_INDEXES}
     for collection, models in indexes.items():
         for model in models:
             try:
@@ -145,23 +145,6 @@ async def request_otp(body: OtpRequest):
     otp = f"{secrets.randbelow(10000):04d}"
     await db.otps.update_one({"phone": body.phone}, {"$set": {"otp": otp, "attempts": 0, "created_at": now_iso()}}, upsert=True)
     return {"phone": body.phone, "demo_otp": otp}
-
-
-def card_code():
-    return " ".join(f"{secrets.randbelow(10000):04d}" for _ in range(4))
-
-
-async def seed_giftcard_orders(phone: str):
-    now = datetime.now(timezone.utc)
-    orders = [
-        {"brand": "Myntra", "face_value": 2000, "paid": 1840, "discount_pct": 8, "cashback": 92, "status": "Delivered",
-         "card_number": card_code(), "pin": f"{secrets.randbelow(1000000):06d}", "valid_till": (now + timedelta(days=365)).date().isoformat()},
-        {"brand": "Nykaa", "face_value": 1000, "paid": 930, "discount_pct": 7, "cashback": 47, "status": "Issuing at launch",
-         "card_number": None, "pin": None, "valid_till": None},
-    ]
-    await db.giftcard_orders.insert_many([{**o, "id": str(uuid.uuid4()), "order_ref": f"YC-GC-{secrets.randbelow(900000) + 100000}",
-                                           "user_phone": phone, "preview": True, "created_at": (now - timedelta(days=i + 1)).isoformat()}
-                                          for i, o in enumerate(orders)])
 
 
 async def seed_wallet(phone: str):
@@ -360,16 +343,27 @@ async def moderate_review(review_id: str, action: str, user=Depends(admin_user))
 class SelectionIn(BaseModel):
     brand: str = Field(min_length=1, max_length=60)
     face_value: int = Field(gt=0, le=100000)
-    discount_pct: float = Field(ge=0, le=50)
-    cashback_pct: float = Field(ge=0, le=50)
-    stackable: bool = True
+    acknowledge_giftcard: bool = True
+    policy_version: str = Field(default="", max_length=40)
 
 
 @api.post("/wallet/selections")
 async def add_selection(body: SelectionIn, user=Depends(current_user)):
-    pay = body.face_value * (1 - body.discount_pct / 100)
-    cb = round(pay * body.cashback_pct / 100, 2) if body.stackable else 0
-    doc = {**body.model_dump(), "id": str(uuid.uuid4()), "user_phone": user["phone"], "you_pay": round(pay, 2),
+    brand = await db.brands.find_one({"name": body.brand, "active": True, "deleted": {"$ne": True}},
+                                     {"_id": 0, "name": 1, "denoms": 1, "gift_card_discount_pct": 1,
+                                      "cashback_pct": 1, "stackable": 1})
+    if not brand:
+        raise HTTPException(404, "Brand not found")
+    if body.face_value not in (brand.get("denoms") or []):
+        raise HTTPException(400, "Choose an available gift card denomination")
+    discount_pct = float(brand.get("gift_card_discount_pct", 0))
+    cashback_pct = float(brand.get("cashback_pct", 0))
+    stackable = bool(brand.get("stackable", False))
+    pay = body.face_value * (1 - discount_pct / 100)
+    cb = round(pay * cashback_pct / 100, 2) if stackable else 0
+    doc = {"brand": brand["name"], "face_value": body.face_value, "discount_pct": discount_pct,
+           "cashback_pct": cashback_pct, "stackable": stackable, "acknowledge_giftcard": body.acknowledge_giftcard,
+           "policy_version": body.policy_version, "id": str(uuid.uuid4()), "user_phone": user["phone"], "you_pay": round(pay, 2),
            "est_cashback": cb, "status": "Saved · Pre-live", "created_at": now_iso()}
     await db.wallet_selections.insert_one(doc)
     doc.pop("user_phone")
@@ -444,9 +438,10 @@ async def upload_brand_logo(brand_key: str, file: UploadFile = File(...), user=D
 app.include_router(api)
 app.include_router(build_catalog_router(db, admin_user))
 app.include_router(build_affiliate_router(db, current_user, admin_user))
-app.include_router(build_wallet_router(db, current_user, admin_user, seed_giftcard_orders))
+app.include_router(build_wallet_router(db, current_user, admin_user))
 app.include_router(build_claims_router(db, current_user, admin_user))
 app.include_router(build_admin_users_router(db, super_admin_user, ADMIN_PHONES))
+app.include_router(build_giftcard_router(db, current_user, admin_user))
 
 app.add_middleware(
     CORSMiddleware,

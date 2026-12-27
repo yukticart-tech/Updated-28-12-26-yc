@@ -66,6 +66,7 @@ def ctx():
                 db[col].delete_many({'user_id': uid})
             for col in ('wallet_cashback', 'wallet_selections', 'giftcard_orders'):
                 db[col].delete_many({'user_phone': phone})
+            db.gift_card_orders.delete_many({'user_id': uid})
             db.otps.delete_one({'phone': phone})
             db.users.delete_one({'_id': account['_id']})
         db.brands.delete_one({'slug': state['slug']})
@@ -174,16 +175,16 @@ def test_detail_balances_records_and_isolation(ctx):
     r = call('GET', '/admin/users/' + uid, ctx['admin'])
     assert r.status_code == 200, r.text
     d = r.json()
-    assert set(d) == {'profile', 'balances', 'wallet_transactions', 'clicks', 'order_claims', 'withdrawal_requests', 'reviews'}
+    assert set(d) == {'profile', 'balances', 'wallet_transactions', 'clicks', 'order_claims', 'withdrawal_requests', 'reviews', 'gift_card_orders'}
     assert d['profile']['user_id'] == uid and d['profile']['email'] == a['email']
     assert d['balances'] == {'pending': 17.0, 'confirmed': 70.0, 'withdrawn': 20.0}
     assert len(d['withdrawal_requests']) == 2
     assert any(x['click_id'] == ctx['click'] for x in d['clicks'])
     assert any(x['id'] == ctx['claim'] for x in d['order_claims'])
     assert any(x['id'] == ctx['review'] for x in d['reviews'])
-    for field in ('wallet_transactions', 'clicks', 'order_claims', 'withdrawal_requests', 'reviews'):
+    for field in ('wallet_transactions', 'clicks', 'order_claims', 'withdrawal_requests', 'reviews', 'gift_card_orders'):
         assert all(x['user_id'] == uid and '_id' not in x for x in d[field])
     assert '_id' not in d['profile']
     other_detail = call('GET', '/admin/users/' + other['user']['user_id'], ctx['admin']).json()
     assert other_detail['balances']['confirmed'] == 999
-    assert other_detail['clicks'] == other_detail['order_claims'] == other_detail['reviews'] == []
+    assert other_detail['clicks'] == other_detail['order_claims'] == other_detail['reviews'] == other_detail['gift_card_orders'] == []

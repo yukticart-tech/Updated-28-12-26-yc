@@ -44,6 +44,7 @@ const Detail = ({ data, onBack }) => {
         <Section title="Order claims" items={data.order_claims} testId="admin-user-order-claims" render={(x) => <><p className="font-semibold text-[#172536]">{x.store} · {x.order_id}</p><p className="text-xs text-[#64748B]">{inr(x.amount)} · {x.status} · {fmt(x.created_at)}</p></>} />
         <Section title="Withdrawal requests" items={data.withdrawal_requests} testId="admin-user-withdrawals" render={(x) => <><p className="font-semibold text-[#172536]">{inr(x.amount)} · {x.status}</p><p className="text-xs text-[#64748B]">{x.upi_id} · {x.utr || "No UTR"} · {fmt(x.created_at)}</p></>} />
         <Section title="Reviews" items={data.reviews} testId="admin-user-reviews" render={(x) => <><p className="font-semibold text-[#172536]">{x.store} · {x.rating}/5 · {x.status}</p><p className="text-xs text-[#64748B]">{x.comment} · {fmt(x.created_at)}</p></>} />
+        <Section title="Gift card orders" items={data.gift_card_orders} testId="admin-user-giftcard-orders" render={(x) => <><p className="font-semibold text-[#172536]">{x.brand_name} · {inr(x.payable_amount)} · {x.payment_status.replaceAll("_", " ")}</p><p className="text-xs text-[#64748B]">{x.order_id} · {x.fulfillment_status} · {fmt(x.created_at)}</p></>} />
       </div>
     </div>
   );

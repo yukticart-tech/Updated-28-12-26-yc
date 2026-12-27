@@ -1,0 +1,91 @@
+{
+  "summary": "Focused manual gift-card review: 9/13 public API pytest tests passed; four deterministic failures reproduced. Browser verified purchase/payment submission, desktop/mobile Wallet badges/details, admin toggle/clipboard/verify/reject/deliver, and User-360. Six distinct issues found overall. No application code changed. Disposable users/orders/sessions cleaned; manual_enabled=false confirmed; existing legacy preview records preserved.",
+  "backend_issues": {
+    "critical": [
+      {
+        "endpoint": "PATCH /api/admin/gift-cards/orders/{order_id}",
+        "issue": "Explicit fulfillment_status:null is accepted, persisted to MongoDB, then returns HTTP 500. Backend logs confirm ResponseValidationError because response fulfillment_status must be a string. Stored invalid status can subsequently poison typed order-list responses.",
+        "priority": "HIGH"
+      },
+      {
+        "endpoint": "POST /api/wallet/selections",
+        "issue": "BuyModal Save Interest payload returns 422: discount_pct and cashback_pct are required by SelectionIn but missing from the frontend request. Reproduced in API regression and real browser; off-state primary action cannot save a pick.",
+        "priority": "HIGH"
+      }
+    ],
+    "minor": [
+      {
+        "endpoint": "PATCH /api/admin/gift-cards/orders/{order_id}",
+        "issue": "Repeating fulfillment_status=delivered returns 200 and rewrites delivered_at instead of a clean 409 conflict."
+      },
+      {
+        "endpoint": "PATCH /api/admin/gift-cards/orders/{order_id}",
+        "issue": "A delivered order can be reverted to pending with HTTP 200, clearing delivered_at. No terminal-fulfillment transition guards."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "GiftCardOrdersAdmin filters",
+        "issue": "Out-of-order list responses overwrite the currently selected filter. Reproduced twice: Rejected selected but delivered/verified data displayed after delivery refresh; independently, rejected-filter API returned the rejected order but UI displayed pending verification from an older request. This can mislead admin actions.",
+        "selector": "[data-testid='admin-giftcard-filter-rejected']",
+        "priority": "HIGH"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Coming soon / Save my interest",
+        "issue": "HTTP 422 Field required; request omits discount_pct and cashback_pct. Modal stays open and no saved Wallet selection is created.",
+        "affected_selectors": ["[data-testid='buy-modal-save-interest-btn']"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Mobile Wallet at 390x844",
+        "issues": [
+          "Horizontal overflow: document scrollWidth=418 versus viewport=390. Gift-card orders panel starts x=20 and extends to x=418, width=398, clipping the right edge. Badges and detail dialog work, but grid/flex minimum sizing is not constrained to the mobile content width."
+        ]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_manual_giftcards.py",
+    "/app/test_reports/pytest/manual_giftcard_results.xml"
+  ],
+  "action_items": [
+    "Reject explicit null admin status/notes fields before database writes; prevent invalid persisted order state and return 400/422 rather than 500.",
+    "Align BuyModal Save Interest request with SelectionIn, preferably calculating price-related saved-selection values server-side.",
+    "Enforce fulfillment transition rules and preserve original delivered_at on repeated/terminal transitions; use an atomic compare-and-set predicate including expected state.",
+    "Cancel or ignore obsolete admin list requests when filter/version changes so responses cannot overwrite a newer selection.",
+    "Constrain Wallet grid children/rows with appropriate min-width and responsive wrapping; recheck at 390px.",
+    "Rerun the focused regression and browser flows after fixes; leave manual fulfillment disabled afterward."
+  ],
+  "critical_code_review_comments": [
+    "giftcards.py:86-89 permits explicit None; update_order uses model_dump(exclude_unset=True), so None is not filtered and is written at lines 233-235 before response validation. Confirmed fulfillment_status null corruption/500.",
+    "giftcards.py:217-235 reads current state then updates by order_id alone, with no expected-state condition. Static concurrency concern: competing verify/reject requests can both pass the check and overwrite one another. UTR submission itself uses atomic status/owner filtering and unique index; its two-user concurrent test passed.",
+    "giftcards.py:229-232 does not guard current fulfillment status. Repeat delivery rewrites its audit timestamp and delivered-to-pending erases it; both reproduced.",
+    "GiftCardOrdersAdmin.jsx:39 has no cancellation/request-generation guard; two overlapping filter requests reproduced wrong-filter results. Loading and empty states are also conflated while a request is outstanding.",
+    "BuyModal.jsx:39 omits fields required by server.py:343-347. This is the exact request emitted by the failing browser flow.",
+    "fulfill_via_pinelabs is an inactive stub and has no manual-flow call site. No external payment, payout or gift-card provider was invoked during testing.",
+    "Existing test_giftcard_orders.py still asserts legacy preview seeding; test_user360.py asserts an older exact response key set without gift_card_orders. They were reviewed, not run or modified; update these obsolete assertions before a full-suite run."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_manual_giftcards.py",
+    "/app/test_reports/pytest/manual_giftcard_results.xml",
+    "/app/test_reports/iteration_3.json"
+  ],
+  "success_rate": {
+    "backend": "69.2% (9 passed / 13 tests)",
+    "frontend": "Partial: core purchase/admin/Wallet/User-360 flows verified; Save Interest, filter consistency and mobile layout failed"
+  },
+  "test_credentials": "Read /app/memory/test_credentials.md before auth. Used documented admin 9156968318 without changing its profile/role and four generated disposable regular-user accounts across API/browser fixtures. Auth uses DEMO OTP: SMS delivery is MOCKED; no application API was mocked.",
+  "seed_data_creation": "No seed/reset/migration scripts run. Normal signups automatically created legacy sample cashback rows. Created disposable TEST_ profiles, live manual orders, one explicitly owned TEST_ legacy preview for hiding/preservation checks, and test sessions. Deleted run-owned records only, using exact order/document/user/token identities. Browser orders YCGC-HYMETM, YCGC-GNHBRR and YCGC-3NLEM2 were removed with their disposable owner. Existing legacy preview _ids were snapshotted and verified preserved. Final public config enabled=false and hidden UPI fields; manual toggle remains off.",
+  "flaky_tests": [
+    "Admin filter race reproduced in both overlapping-request browser attempts (2/2); this is a timing-dependent application issue, not a general failure-rate estimate. No backend test flakiness observed."
+  ],
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_manual_giftcards.py -v --tb=short --junitxml=/app/test_reports/pytest/manual_giftcard_results.xml. Module fixture cleans its own orders/users and always restores off; tests intentionally use module order. API coverage: off config/create409, configured toggle, incomplete profile403, anonymous401, regular-user admin403, immutable owner/server pricing/manual defaults, bad quantity/denomination/missing brand, email/UTR validation, ownership/replay, two-user same-UTR concurrency, Wallet/me/User360 isolation and hidden legacy records, admin filters, reject/resubmit/verify/deliver/notes, repeated delivery, terminal reversal and null corruption. Browser used public APIs for fixture sign-in, not UI OTP inputs. Verified actual modal submission; admin email/UTR clipboard and verify/reject/deliver succeeded before filter-race assertions failed; later runs verified all Wallet statuses/details, User-360 and UI toggle off. Mobile page overflow was measured, not inferred only from screenshot. Initial admin-settings assertion ran before its fetch completed; explicit content wait resolved this test timing issue. Do not repeat filter selector troubleshooting: server/UI mismatch is reproduced. Storage/upload playbook not run: unrelated to requested gift-card scope, and available logo upload would soft-delete an existing brand asset. No unrelated legacy suite executed. No application code was fixed.",
+  "rca of the issue": "Save Interest: frontend/backend schema mismatch (missing discount_pct/cashback_pct). Null corruption: Optional input accepts None, writes before response-model validation, producing a stored invalid state plus 500. Fulfillment transitions: no current-fulfillment guards and unconditional order-id update. Admin filter race: uncancelled effect fetches call setOrders regardless of which filter is currently selected. Mobile overflow: Wallet grid item/card intrinsic minimum widths exceed the 350px available content width; panel reaches x=418 on 390px viewport. Fix business logic in main agent, then retest using the preserved failing regression assertions."
+}

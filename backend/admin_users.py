@@ -104,6 +104,7 @@ class User360Out(BaseModel):
     order_claims: list[dict]
     withdrawal_requests: list[dict]
     reviews: list[dict]
+    gift_card_orders: list[dict]
 
 
 PROFILE_FIELDS = (
@@ -163,12 +164,16 @@ def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
         reviews = await db.reviews.find(
             {"$or": [{"user_id": user_id}, {"user_phone": phone}]}, {"_id": 0},
         ).sort("created_at", DESCENDING).to_list(None)
+        gift_card_orders = await db.gift_card_orders.find(
+            {"user_id": user_id, "order_id": {"$exists": True}}, {"_id": 0},
+        ).sort("created_at", DESCENDING).to_list(None)
         totals = await balances(db, user_id)
         profile = {field: user.get(field) for field in PROFILE_FIELDS}
         profile.update({"profile_complete": bool(user.get("signup_completed_at")), "is_admin": phone in admin_phones,
                         "is_super_admin": phone == admin["phone"]})
         withdrawals = [tx for tx in wallet_transactions if tx.get("type") == "withdrawal"]
         return User360Out(profile=profile, balances=BalanceSummary(**totals), wallet_transactions=wallet_transactions,
-                          clicks=clicks, order_claims=order_claims, withdrawal_requests=withdrawals, reviews=reviews)
+                          clicks=clicks, order_claims=order_claims, withdrawal_requests=withdrawals, reviews=reviews,
+                          gift_card_orders=gift_card_orders)
 
     return router

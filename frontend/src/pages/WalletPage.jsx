@@ -24,7 +24,7 @@ const Stat = ({ icon: I, label, value, sub, dark, testId }) => (
 );
 
 const Panel = ({ title, children, testId, action }) => (
-  <section data-testid={testId} className="rounded-[2rem] border border-[#E2DDD6] bg-white p-5 sm:p-6">
+  <section data-testid={testId} className="min-w-0 rounded-[2rem] border border-[#E2DDD6] bg-white p-5 sm:p-6">
     <div className="flex items-center justify-between gap-3"><h2 className="font-display text-xl font-bold text-[#172536]">{title}</h2>{action}</div>
     <div className="mt-4">{children}</div>
   </section>
@@ -85,8 +85,8 @@ export default function WalletPage() {
             </p>
             <button data-testid="wallet-withdraw-btn" disabled className="cursor-not-allowed rounded-full bg-[#172536]/40 px-5 py-2.5 text-sm font-semibold text-white">Withdraw · opens at launch</button>
           </div>
-          <div className="mt-8 grid gap-6 lg:grid-cols-[1.25fr_1fr]">
-            <div className="space-y-6">
+          <div className="mt-8 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-6">
               <GiftCardOrders orders={w.giftcard_orders} />
               <Panel title="Cashback activity" testId="wallet-cashback-panel">
                 <div className="mb-3 flex items-center gap-2 text-xs text-[#64748B]">
