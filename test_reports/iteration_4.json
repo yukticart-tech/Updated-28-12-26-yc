@@ -1,0 +1,88 @@
+{
+  "summary": "Focused Missing Cashback/RBAC review: 16/18 public API tests passed. Browser verified the complete claim wizard including real PNG upload, persistence after reload, no-click blocking, PDF rejection, assigned admin tabs, disabled claim actions, and operations tabs. Found four UI issues and two backend/public-response issues. No application code changed; disposable database records and sessions cleaned.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {
+        "endpoint": "POST /api/wallet/order-claims",
+        "issue": "Malformed image/png consisting of bytes \\x89PNGnot-a-real-image is uploaded and accepted with HTTP 200. Reproduced on multiple independent runs. valid_image checks only four PNG bytes rather than a full signature/valid image. Reject malformed evidence before storage."
+      },
+      {
+        "endpoint": "GET /api/order-claims/{claim_id}/screenshot",
+        "issue": "Public response Cache-Control is no-store, no-cache, must-revalidate, not the requested private, no-store. Source sets private correctly, so deployment/proxy rewriting is suspected. No-store remains effective; ownership and byte-for-byte retrieval checks pass."
+      }
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "PermissionsAdmin",
+        "issue": "Opening Permissions crashes the component/app with TypeError: destroy is not a function. React console explicitly reports useEffect returning a Promise. The editor never becomes usable, blocking all UI permission lookup/save workflows.",
+        "selector": "[data-testid='admin-tab-permissions']",
+        "priority": "HIGH"
+      },
+      {
+        "component": "AdminPage AccessSection / BrandsAdmin",
+        "issue": "View-only fieldset disables read interactions as well as writes. Confirmed brand search input and every brand expansion button disabled, preventing search and inspection of brand details. The same wrapper surrounds content and gift-card sections; their individual read controls were not independently exercised.",
+        "selector": "[data-testid='admin-brand-search'], [data-testid^='admin-brand-toggle-']",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "WalletPage claim history",
+        "issue": "New claim submitted with order_amount=456.78 is displayed as Order ₹0, including after reload. History renders c.amount while new claims persist order_amount. UsersAdmin claim rendering also references the legacy field in static review.",
+        "selector": "[data-testid^='wallet-claim-']",
+        "priority": "MEDIUM"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Authenticated admin claim screenshot preview/link",
+        "issue": "Screenshot URL already starts /api; Axios baseURL also ends /api. ClaimScreenshot calls api.get(claim.screenshot_url), producing /api/api/order-claims/{id}/screenshot and HTTP 404. No preview or full-image link renders; swallowed failure leaves Loading screenshot indefinitely. Correct endpoint independently returns exact uploaded bytes to owner and claims-view admin.",
+        "affected_selectors": ["[data-testid^='admin-claim-screenshot-']"]
+      }
+    ],
+    "design_issues": [
+      {
+        "screen": "Missing cashback wizard",
+        "issues": ["Order date uses the browser-native type=date picker instead of the project's shadcn calendar component. Mobile Wallet otherwise measured document width 390 at viewport width 390; no horizontal overflow in this scenario. No historical baseline was available to prove pixel-identical styling."]
+      }
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_claims_rbac.py",
+    "/app/test_reports/pytest/claims_rbac_results.xml"
+  ],
+  "action_items": [
+    "HIGH: Fix PermissionsAdmin useEffect to call loadAssigned without returning its Promise, then browser-test phone/email/user_id lookup and save. React documentation/web search confirmed the cleanup-contract violation.",
+    "HIGH: Normalize screenshot request URLs to avoid duplicate /api; show an explicit error/retry state on preview failure.",
+    "Disable only editing controls, not view-only search/filter/expand controls.",
+    "Render order_amount with legacy amount fallback in Wallet and User-360 claim summaries.",
+    "Strengthen image signature/image validity checks before storage; retain the failing regression test.",
+    "Check preview ingress/proxy header rewriting if literal private Cache-Control is mandatory; no-store already survives.",
+    "Retest the reported issues and complete Permissions UI workflows after the crash is fixed."
+  ],
+  "critical_code_review_comments": [
+    "PermissionsAdmin.jsx:14-15 returns the Axios Promise from useEffect(loadAssigned, []). StrictMode at src/index.js:18 immediately exercises cleanup and crashes with destroy is not a function. Use a synchronous effect callback that does not return the Promise.",
+    "OrderClaimsAdmin.jsx:11 combines /api-prefixed screenshot_url with api.js:3 /api baseURL. catch(() => {}) suppresses the 404 and leaves a permanent loading state.",
+    "AdminPage.jsx:26 wraps whole sections in disabled fieldset, unintentionally blocking read-only searches/accordions.",
+    "WalletPage.jsx:133 and UsersAdmin.jsx:44 still use legacy claim amount, but claims.py persists order_amount.",
+    "claims.py:101-106 accepts an incomplete four-byte PNG prefix; malformed PNG accepted by real upload route, not a mocked storage response.",
+    "No write endpoints exist for users, clicks or postbacks in this implementation; tested view/edit GET access and cross-section denial rather than inventing unsupported writes. Existing section write endpoints were checked with nonexistent TEST_ IDs to avoid mutating real records."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_claims_rbac.py",
+    "/app/test_reports/pytest/claims_rbac_results.xml",
+    "/app/test_reports/iteration_4.json"
+  ],
+  "success_rate": {
+    "backend": "88.9% (16 passed / 18 tests)",
+    "frontend": "Partial: claim submission and read-only enforcement work; Permissions editor and screenshot preview blocked; claim amount and view-only browsing incorrect."
+  },
+  "test_credentials": "Read /app/memory/test_credentials.md before auth. Used documented Super Admin phone 9156968318 and generated disposable phones checked absent before signup. SMS OTP is MOCKED through existing demo_otp response. No claims, RBAC or storage APIs were mocked.",
+  "seed_data_creation": "No seed/reset/migration scripts executed. Created isolated TEST_ users, brands, affiliate configuration, clicks, permissions, claims and sessions. Normal signup automatically creates sample cashback. Deleted only records linked to this run's exact disposable user IDs/phones and exact brand slug; logged out exact test session tokens. Browser-created claim removed with its disposable owner. Uploaded storage objects may remain because no deletion API is exposed; database claim references removed. Existing users/brands/claims/settings were not changed.",
+  "flaky_tests": [],
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_claims_rbac.py -n 0 -q --tb=short --junitxml=/app/test_reports/pytest/claims_rbac_results.xml. Final suite 18 tests: super role/full edit/lock, default deny, super-only permission GET/PUT even with permissions=edit grant, phone/case-insensitive email/YC ID resolution and unique index, all nine section view/edit GET matrices and unrelated403, existing write endpoints view403/edit404, immediate grant/revoke on existing tokens, filtered catalog, active cashback brands, owned click lookup today/yesterday/two-days-away, foreign click/missing click/invalid fields/date/PDF/magic/5MB rejection, real PNG storage and exact bytes, anonymous401/unrelated404, claims-view screenshot access, optional-note rejection and repeated409, persistence/no Mongo _id/private screenshot path. Tests do not invoke provider postbacks or payouts. Approve optional-note success was covered by main-agent briefing, not independently executed here; this run used rejection without a body. Browser verified no-click block, Step3 instructions, PDF toast, valid PNG submit, reload, mobile390 layout, view-only claim actions/notes, assigned tabs and three operations tabs. Permissions failed twice due a real React crash, not selectors; do not retry selectors. Initial browser clicks were intercepted by the startup loader; later scripts wait for app-loader detached. Console evidence: /root/.emergent/automation_output/20261227_173643_9fb15e19aefa/console_20261227_173643.log. UI OTP form itself not retested; tokens obtained through real documented OTP APIs. General PDF upload/soft delete storage playbook is inapplicable to image-only claims; did not overwrite existing public assets. No legacy suite run.",
+  "rca of the issue": "Permissions: useEffect callback returns Promise instead of cleanup function; StrictMode cleanup throws. Screenshot: double API prefix; swallowed error hides failure. Read-only browsing: disabled fieldset is too broad. Incorrect amount: frontend reads old schema field. Malformed PNG: shallow four-byte sniff. Cache-Control mismatch: source specifies private but public response is rewritten; deployment layer suspected, not confirmed. No functional application fixes applied."
+}

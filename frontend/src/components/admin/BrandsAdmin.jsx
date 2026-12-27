@@ -15,7 +15,7 @@ const INFO = [["validity", "Validity period", "e.g. 12 months from issue"], ["ex
 export const inputCls = "mt-1.5 w-full rounded-xl border border-[#E2DDD6] bg-white px-3.5 py-2.5 text-sm text-[#172536] outline-none focus:border-[#172536]";
 const Lbl = ({ children }) => <span className="text-xs font-semibold uppercase tracking-[0.14em] text-[#64748B]">{children}</span>;
 
-const BrandEditor = ({ brand, categories, onSaved }) => {
+const BrandEditor = ({ brand, categories, onSaved, readOnly }) => {
   const [f, setF] = useState(() => ({ ...Object.fromEntries(FIELDS.map((k) => [k, brand[k] ?? ""])), image_fit: brand.image_fit || "cover" }));
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -32,7 +32,7 @@ const BrandEditor = ({ brand, categories, onSaved }) => {
   };
 
   return (
-    <div className="grid gap-5 border-t border-[#F1ECE5] p-5 lg:grid-cols-2">
+    <fieldset disabled={readOnly} className="grid gap-5 border-t border-[#F1ECE5] p-5 lg:grid-cols-2">
       <div className="grid grid-cols-2 gap-3">
         <label className="col-span-2"><Lbl>Name</Lbl><input data-testid={`${t}-name`} value={f.name} onChange={(e) => set("name", e.target.value)} className={inputCls} /></label>
         <label><Lbl>Gift card off %</Lbl><input data-testid={`${t}-gc`} type="number" step="0.5" min="0" max="50" value={f.gift_card_discount_pct} onChange={(e) => set("gift_card_discount_pct", e.target.value)} className={inputCls} /></label>
@@ -65,11 +65,11 @@ const BrandEditor = ({ brand, categories, onSaved }) => {
         <button data-testid={`${t}-save`} onClick={save} disabled={busy}
           className="mt-auto self-start rounded-full bg-[#172536] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#22364d] disabled:opacity-50">{busy ? "Saving…" : "Save brand"}</button>
       </div>
-    </div>
+    </fieldset>
   );
 };
 
-const BrandRow = ({ b, open, onToggle, categories, onSaved }) => (
+const BrandRow = ({ b, open, onToggle, categories, onSaved, readOnly }) => (
   <div data-testid={`admin-brand-row-${b.slug}`} className="overflow-hidden rounded-2xl border border-[#E2DDD6] bg-white">
     <button data-testid={`admin-brand-toggle-${b.slug}`} onClick={onToggle} className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-[#FAF6F1]">
       <span className="keep-light grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full border border-[#E2DDD6] bg-white text-xs font-bold text-[#172536]">
@@ -83,11 +83,11 @@ const BrandRow = ({ b, open, onToggle, categories, onSaved }) => (
       {!b.active && <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-[#64748B]">Hidden</span>}
       <ChevronDown className={`h-4 w-4 text-[#64748B] transition-transform ${open ? "rotate-180" : ""}`} />
     </button>
-    {open && <BrandEditor brand={b} categories={categories} onSaved={onSaved} />}
+    {open && <BrandEditor brand={b} categories={categories} onSaved={onSaved} readOnly={readOnly} />}
   </div>
 );
 
-export default function BrandsAdmin({ brands, categories, onSaved }) {
+export default function BrandsAdmin({ brands, categories, onSaved, readOnly = false }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(null);
   const onHome = brands.filter((b) => b.featured && b.active).length;
@@ -100,7 +100,7 @@ export default function BrandsAdmin({ brands, categories, onSaved }) {
       </div>
       <p data-testid="admin-home-count" className="mt-3 text-sm text-[#64748B]">{onHome} of 10 home slots used · home shows 5 brands per row, 2 rows.</p>
       <div className="mt-4 space-y-2.5">
-        {list.map((b) => <BrandRow key={b.slug} b={b} open={open === b.slug} onToggle={() => setOpen(open === b.slug ? null : b.slug)} categories={categories} onSaved={onSaved} />)}
+        {list.map((b) => <BrandRow key={b.slug} b={b} open={open === b.slug} onToggle={() => setOpen(open === b.slug ? null : b.slug)} categories={categories} onSaved={onSaved} readOnly={readOnly} />)}
         {list.length === 0 && <p className="py-6 text-center text-sm text-[#64748B]">No brands match.</p>}
       </div>
     </div>

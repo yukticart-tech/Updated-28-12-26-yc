@@ -3,7 +3,7 @@ import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional
 
 import requests
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
@@ -209,7 +209,7 @@ def storage_error(exc: Exception) -> HTTPException:
     return HTTPException(503, msg)
 
 
-def build_catalog_router(db, admin_user) -> APIRouter:
+def build_catalog_router(db, rbac) -> APIRouter:
     r = APIRouter(prefix="/api")
     no_id = {"_id": 0}
 
@@ -240,11 +240,11 @@ def build_catalog_router(db, admin_user) -> APIRouter:
         return await db.spotlight.find({"active": True}, no_id).sort("order", 1).to_list(50)
 
     @r.get("/admin/spotlight")
-    async def admin_spotlight(user=Depends(admin_user)):
+    async def admin_spotlight(user=Depends(rbac.require("content", "view"))):
         return await db.spotlight.find({}, no_id).sort("order", 1).to_list(50)
 
     @r.post("/admin/spotlight")
-    async def create_spotlight(body: SpotlightIn, user=Depends(admin_user)):
+    async def create_spotlight(body: SpotlightIn, user=Depends(rbac.require("content", "edit"))):
         if not body.partner:
             raise HTTPException(400, "Give the offer a name")
         last = await db.spotlight.find_one({}, {"order": 1}, sort=[("order", -1)])
@@ -256,11 +256,11 @@ def build_catalog_router(db, admin_user) -> APIRouter:
         return doc
 
     @r.put("/admin/spotlight/{key}")
-    async def update_spotlight(key: str, body: SpotlightIn, user=Depends(admin_user)):
+    async def update_spotlight(key: str, body: SpotlightIn, user=Depends(rbac.require("content", "edit"))):
         return await update_one("spotlight", "key", key, body)
 
     @r.delete("/admin/spotlight/{key}")
-    async def delete_spotlight(key: str, user=Depends(admin_user)):
+    async def delete_spotlight(key: str, user=Depends(rbac.require("content", "edit"))):
         res = await db.spotlight.delete_one({"key": key})
         if not res.deleted_count:
             raise HTTPException(404, "Not found")
@@ -280,7 +280,7 @@ def build_catalog_router(db, admin_user) -> APIRouter:
             "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
 
     @r.post("/admin/media/upload")
-    async def upload_media(file: UploadFile = File(...), user=Depends(admin_user)):
+    async def upload_media(file: UploadFile = File(...), user=Depends(rbac.require("content", "edit"))):
         ext = MEDIA_TYPES.get(file.content_type or "")
         if not ext:
             raise HTTPException(400, "Upload a PNG, JPG, WEBP or SVG image")
@@ -301,21 +301,24 @@ def build_catalog_router(db, admin_user) -> APIRouter:
                 "content_type": rec["content_type"], "size": rec["size"]}
 
     @r.get("/admin/catalog")
-    async def admin_catalog(user=Depends(admin_user)):
-        return {"brands": await db.brands.find({"deleted": {"$ne": True}}, no_id).sort("order", 1).to_list(500),
-                "categories": await db.categories.find({}, no_id).sort("order", 1).to_list(100),
-                "banners": await db.banners.find({}, no_id).to_list(50),
+    async def admin_catalog(user=Depends(rbac.any_admin())):
+        permissions = user["admin_permissions"]
+        can_brands = permissions.get("brands") in {"view", "edit"}
+        can_content = permissions.get("content") in {"view", "edit"}
+        return {"brands": await db.brands.find({"deleted": {"$ne": True}}, no_id).sort("order", 1).to_list(500) if can_brands else [],
+                "categories": await db.categories.find({}, no_id).sort("order", 1).to_list(100) if can_content else [],
+                "banners": await db.banners.find({}, no_id).to_list(50) if can_content else [],
                 "spotlight_themes": list(SPOTLIGHT_THEMES),
                 "brand_categories": list(BRAND_CATEGORIES)}
 
     @r.put("/admin/brands/{slug}")
-    async def update_brand(slug: str, body: BrandUpdate, user=Depends(admin_user)):
+    async def update_brand(slug: str, body: BrandUpdate, user=Depends(rbac.require("brands", "edit"))):
         if body.featured and await db.brands.count_documents({"featured": True, "active": True, "deleted": {"$ne": True}, "slug": {"$ne": slug}}) >= 10:
             raise HTTPException(400, "All 10 home slots are used. Turn one brand off the home page first")
         return await update_one("brands", "slug", slug, body)
 
     @r.post("/admin/brands")
-    async def create_brand(body: BrandCreate, user=Depends(admin_user)):
+    async def create_brand(body: BrandCreate, user=Depends(rbac.require("brands", "edit"))):
         slug = slugify(body.name)
         if len(slug) < 2:
             raise HTTPException(400, "Brand name needs at least 2 letters or numbers")
@@ -330,7 +333,7 @@ def build_catalog_router(db, admin_user) -> APIRouter:
         return doc
 
     @r.delete("/admin/brands/{slug}")
-    async def delete_brand(slug: str, user=Depends(admin_user)):
+    async def delete_brand(slug: str, user=Depends(rbac.require("brands", "edit"))):
         res = await db.brands.update_one({"slug": slug, "deleted": {"$ne": True}},
                                          {"$set": {"deleted": True, "active": False, "featured": False, "deleted_at": now_iso()}})
         if not res.matched_count:
@@ -338,11 +341,11 @@ def build_catalog_router(db, admin_user) -> APIRouter:
         return {"ok": True}
 
     @r.put("/admin/categories/{key}")
-    async def update_category(key: str, body: ContentUpdate, user=Depends(admin_user)):
+    async def update_category(key: str, body: ContentUpdate, user=Depends(rbac.require("content", "edit"))):
         return await update_one("categories", "key", key, body)
 
     @r.put("/admin/banners/{key}")
-    async def update_banner(key: str, body: ContentUpdate, user=Depends(admin_user)):
+    async def update_banner(key: str, body: ContentUpdate, user=Depends(rbac.require("content", "edit"))):
         return await update_one("banners", "key", key, body)
 
     return r

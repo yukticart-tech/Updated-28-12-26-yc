@@ -52,7 +52,7 @@ class WithdrawalAction(BaseModel):
     utr: Optional[str] = Field(default=None, max_length=60)
 
 
-def build_wallet_router(db, current_user, admin_user) -> APIRouter:
+def build_wallet_router(db, current_user, rbac) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     @router.get("/wallet", response_model=WalletOut)
@@ -69,7 +69,8 @@ def build_wallet_router(db, current_user, admin_user) -> APIRouter:
         } for tx in txs]
         withdrawals = await db.wallet_transactions.find({"user_id": user_id, "type": "withdrawal"}, {"_id": 0}).sort("created_at", DESCENDING).to_list(200)
         selections = await db.wallet_selections.find(own, public).sort("created_at", DESCENDING).to_list(200)
-        claims = await db.order_claims.find(own, {**public, "order_id_normalized": 0, "duplicate_claim_id": 0}).sort("created_at", DESCENDING).to_list(200)
+        claims = await db.order_claims.find(own, {**public, "order_id_normalized": 0, "duplicate_claim_id": 0,
+                                                  "screenshot_path": 0, "screenshot_content_type": 0}).sort("created_at", DESCENDING).to_list(200)
         orders = await db.gift_card_orders.find(
             {"user_id": user_id, "order_id": {"$exists": True}}, {"_id": 0},
         ).sort("created_at", DESCENDING).to_list(200)
@@ -95,14 +96,16 @@ def build_wallet_router(db, current_user, admin_user) -> APIRouter:
         return WithdrawalOut(**doc)
 
     @router.get("/admin/withdrawals", response_model=list[WithdrawalOut])
-    async def admin_withdrawals(status: Optional[str] = Query(default=None), limit: int = Query(default=200, ge=1, le=500), user=Depends(admin_user)):
+    async def admin_withdrawals(status: Optional[str] = Query(default=None), limit: int = Query(default=200, ge=1, le=500),
+                                user=Depends(rbac.require("withdrawals", "view"))):
         query = {"type": "withdrawal"}
         if status:
             query["status"] = status.lower()
         return await db.wallet_transactions.find(query, {"_id": 0}).sort("created_at", DESCENDING).to_list(limit)
 
     @router.post("/admin/withdrawals/{withdrawal_id}/{action}", response_model=WithdrawalOut)
-    async def act_withdrawal(withdrawal_id: str, action: str, body: Optional[WithdrawalAction] = None, user=Depends(admin_user)):
+    async def act_withdrawal(withdrawal_id: str, action: str, body: Optional[WithdrawalAction] = None,
+                             user=Depends(rbac.require("withdrawals", "edit"))):
         action = action.lower()
         if action == "approve":
             current, target, fields = "requested", "approved", {}

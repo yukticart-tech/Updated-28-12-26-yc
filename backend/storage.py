@@ -17,7 +17,7 @@ def storage_key() -> str:
 def put_object(path: str, data: bytes, content_type: str) -> dict:
     resp = requests.put(f"{STORAGE_URL}/objects/{path}",
                         headers={"X-Storage-Key": storage_key(), "Content-Type": content_type},
-                        data=data, timeout=120)
+                        data=data, timeout=60)
     resp.raise_for_status()
     return resp.json()
 

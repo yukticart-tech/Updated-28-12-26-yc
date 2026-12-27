@@ -170,7 +170,7 @@ def safe_malformed_body(data: bytes) -> str:
     return re.sub(r'(?i)("?(?:secret|postback_secret|token)"?\s*:\s*")([^"\\]*)', r'\1[REDACTED]', text)
 
 
-def build_affiliate_router(db, current_user, admin_user) -> APIRouter:
+def build_affiliate_router(db, current_user, rbac) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     @router.post("/clicks", response_model=ClickOut)
@@ -296,14 +296,14 @@ def build_affiliate_router(db, current_user, admin_user) -> APIRouter:
                            status=body.status, cashback_amount=amount)
 
     @router.get("/admin/brands/{slug}/affiliate", response_model=AffiliateSettingsOut)
-    async def get_affiliate(slug: str, user=Depends(admin_user)):
+    async def get_affiliate(slug: str, user=Depends(rbac.require("brands", "view"))):
         brand = await db.brands.find_one({"slug": slug, "deleted": {"$ne": True}}, {"_id": 0, "slug": 1, "affiliate": 1})
         if not brand:
             raise HTTPException(404, "Brand not found")
         return AffiliateSettingsOut(brand_slug=slug, **affiliate_settings(brand))
 
     @router.put("/admin/brands/{slug}/affiliate", response_model=AffiliateSettingsOut)
-    async def update_affiliate(slug: str, body: AffiliateSettingsIn, user=Depends(admin_user)):
+    async def update_affiliate(slug: str, body: AffiliateSettingsIn, user=Depends(rbac.require("brands", "edit"))):
         settings = body.model_dump()
         result = await db.brands.update_one({"slug": slug, "deleted": {"$ne": True}}, {"$set": {
             "affiliate": settings, "affiliate_updated_at": now_iso(), "affiliate_updated_by": user["phone"],
@@ -313,7 +313,7 @@ def build_affiliate_router(db, current_user, admin_user) -> APIRouter:
         return AffiliateSettingsOut(brand_slug=slug, **settings)
 
     @router.get("/admin/clicks", response_model=list[ClickAdminOut])
-    async def admin_clicks(limit: int = Query(default=100, ge=1, le=500), user=Depends(admin_user)):
+    async def admin_clicks(limit: int = Query(default=100, ge=1, le=500), user=Depends(rbac.require("clicks", "view"))):
         docs = await db.clicks.find({}, {"_id": 0}).sort("timestamp", DESCENDING).to_list(limit)
         return [{
             "click_id": d["click_id"], "user_id": d.get("user_id", d.get("user_phone", "")),
@@ -323,7 +323,7 @@ def build_affiliate_router(db, current_user, admin_user) -> APIRouter:
         } for d in docs]
 
     @router.get("/admin/postback-logs", response_model=list[PostbackLogOut])
-    async def admin_postback_logs(limit: int = Query(default=100, ge=1, le=500), user=Depends(admin_user)):
+    async def admin_postback_logs(limit: int = Query(default=100, ge=1, le=500), user=Depends(rbac.require("postbacks", "view"))):
         return await db.postback_logs.find({}, {"_id": 0}).sort("received_at", DESCENDING).to_list(limit)
 
     return router

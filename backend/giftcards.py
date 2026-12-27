@@ -115,7 +115,7 @@ async def fulfill_via_pinelabs(order: dict) -> dict:
     raise NotImplementedError("Pine Labs fulfillment is not active yet")
 
 
-def build_giftcard_router(db, current_user, admin_user) -> APIRouter:
+def build_giftcard_router(db, current_user, rbac) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     @router.get("/gift-cards/config", response_model=GiftCardConfigOut)
@@ -183,12 +183,12 @@ def build_giftcard_router(db, current_user, admin_user) -> APIRouter:
         ).sort("created_at", DESCENDING).to_list(None)
 
     @router.get("/admin/gift-cards/settings", response_model=GiftCardSettingsOut)
-    async def admin_settings(user=Depends(admin_user)):
+    async def admin_settings(user=Depends(rbac.require("gift_cards", "view"))):
         upi_id, upi_name = manual_payment_config()
         return GiftCardSettingsOut(manual_enabled=await manual_enabled(db), manual_upi_id=upi_id, manual_upi_name=upi_name)
 
     @router.patch("/admin/gift-cards/settings", response_model=GiftCardSettingsOut)
-    async def update_settings(body: GiftCardSettingsIn, user=Depends(admin_user)):
+    async def update_settings(body: GiftCardSettingsIn, user=Depends(rbac.require("gift_cards", "edit"))):
         upi_id, upi_name = manual_payment_config()
         if body.manual_enabled and (not upi_id or not upi_name):
             raise HTTPException(503, "Add the manual UPI ID and payee name before enabling orders")
@@ -201,7 +201,7 @@ def build_giftcard_router(db, current_user, admin_user) -> APIRouter:
     async def admin_orders(
         payment_status: Optional[str] = Query(default=None), fulfillment_status: Optional[str] = Query(default=None),
         user_id: Optional[str] = Query(default=None), limit: int = Query(default=200, ge=1, le=1000),
-        user=Depends(admin_user),
+        user=Depends(rbac.require("gift_cards", "view")),
     ):
         query = {"order_id": {"$exists": True}}
         if payment_status:
@@ -217,7 +217,8 @@ def build_giftcard_router(db, current_user, admin_user) -> APIRouter:
         return await db.gift_card_orders.find(query, {"_id": 0}).sort("created_at", DESCENDING).to_list(limit)
 
     @router.patch("/admin/gift-cards/orders/{order_id}", response_model=GiftCardOrderOut)
-    async def update_order(order_id: str, body: AdminGiftCardUpdate, user=Depends(admin_user)):
+    async def update_order(order_id: str, body: AdminGiftCardUpdate,
+                           user=Depends(rbac.require("gift_cards", "edit"))):
         data = body.model_dump(exclude_unset=True)
         if not data:
             raise HTTPException(400, "Nothing to update")

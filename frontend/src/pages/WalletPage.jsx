@@ -130,7 +130,7 @@ export default function WalletPage() {
               <div className="mt-4 space-y-2">
                 {w.order_claims.map((c) => (
                   <div key={c.id} data-testid={`wallet-claim-${c.id}`} className="flex items-center justify-between gap-3 rounded-2xl bg-[#FAF6F1] p-3">
-                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#172536]">{c.store} · {c.order_id}</p><p className="text-xs text-[#64748B]">{fmtDate(c.created_at)} · Order {inr(c.amount)}</p></div>
+                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-[#172536]">{c.store} · {c.order_id}</p><p className="text-xs text-[#64748B]">{fmtDate(c.created_at)} · Order {inr(c.order_amount ?? c.amount)}</p></div>
                     <StatusPill s={c.status} />
                   </div>
                 ))}

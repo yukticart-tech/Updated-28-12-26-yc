@@ -35,6 +35,13 @@ React 19 (CRA+craco, Tailwind, shadcn) · FastAPI + Motor/MongoDB · Emergent Ob
 - Added Gift Card Orders admin tab with payment details, filters, notes, verify/reject/deliver actions, plus gift-card history inside User-360
 - Configured manual UPI payee through environment variables; no UPI values are hardcoded in component logic
 - Focused verification passed: 13/13 gift-card lifecycle regressions, 2/2 Wallet compatibility tests and 8/8 User-360 regressions; admin filter race and 390px Wallet overflow were fixed and rechecked
+- Rebuilt Missing Cashback as a three-step tracked-click flow: cashback-enabled store/date, owned click within ±1 calendar day, then order/product/amount plus a required invoice screenshot
+- Added private object-storage-backed claim screenshots with owner/claims-admin authorization, authenticated admin previews, strict image structure/type/5 MB validation and no-store delivery
+- Added `role_permissions` with fail-closed none/view/edit levels for users, brands, clicks, postbacks, claims, withdrawals, gift cards, content, reviews and permission controls
+- Locked phone `9156968318` as persisted `role: super_admin`; all other users default to no admin access, and grants/revocations take effect on the next request in the same session
+- Added Super Admin-only permissions GET/PUT APIs plus a Permissions tab; `/admin` now shows only granted sections and hides or disables edit controls for view-only users
+- Added minimal Clicks, Postbacks and Withdrawals admin views; every existing `/api/admin/*` read/write route is guarded by its section-level permission
+- Focused independent verification passed: 18/18 claims/RBAC regressions plus browser checks for permission lookup/save, section visibility, view-only browsing and authenticated screenshot preview
 
 ## Open items
 - P1: Configure each brand through `/api/admin/brands/{slug}/affiliate` with its real network template, sub-ID parameter, commission share and cap

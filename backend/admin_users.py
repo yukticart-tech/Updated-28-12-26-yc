@@ -8,6 +8,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from ledger import balances
+from rbac import access_for_user
 
 
 USER_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -113,7 +114,7 @@ PROFILE_FIELDS = (
 )
 
 
-def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
+def build_admin_users_router(db, rbac, super_admin_phone: str) -> APIRouter:
     router = APIRouter(prefix="/api/admin")
 
     @router.get("/users", response_model=list[UserSummary])
@@ -123,7 +124,7 @@ def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
         phone: Optional[str] = Query(default=None, max_length=20),
         email: Optional[str] = Query(default=None, max_length=120),
         limit: int = Query(default=30, ge=1, le=100),
-        admin=Depends(super_admin_user),
+        admin=Depends(rbac.require("users", "view")),
     ):
         clauses = []
         if q and q.strip():
@@ -149,7 +150,7 @@ def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
         ) for u in users]
 
     @router.get("/users/{user_id}", response_model=User360Out)
-    async def user_360(user_id: str, admin=Depends(super_admin_user)):
+    async def user_360(user_id: str, admin=Depends(rbac.require("users", "view"))):
         user_id = user_id.strip().upper()
         user = await db.users.find_one({"user_id": user_id}, {"_id": 0})
         if not user:
@@ -159,7 +160,7 @@ def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
         clicks = await db.clicks.find({"user_id": user_id}, {"_id": 0}).sort("timestamp", DESCENDING).to_list(None)
         order_claims = await db.order_claims.find(
             {"$or": [{"user_id": user_id}, {"user_phone": phone}]},
-            {"_id": 0, "order_id_normalized": 0},
+            {"_id": 0, "order_id_normalized": 0, "screenshot_path": 0, "screenshot_content_type": 0},
         ).sort("created_at", DESCENDING).to_list(None)
         reviews = await db.reviews.find(
             {"$or": [{"user_id": user_id}, {"user_phone": phone}]}, {"_id": 0},
@@ -169,8 +170,10 @@ def build_admin_users_router(db, super_admin_user, admin_phones) -> APIRouter:
         ).sort("created_at", DESCENDING).to_list(None)
         totals = await balances(db, user_id)
         profile = {field: user.get(field) for field in PROFILE_FIELDS}
-        profile.update({"profile_complete": bool(user.get("signup_completed_at")), "is_admin": phone in admin_phones,
-                        "is_super_admin": phone == admin["phone"]})
+        target_access = await access_for_user(db, user, super_admin_phone)
+        profile.update({"profile_complete": bool(user.get("signup_completed_at")), "is_admin": target_access["is_admin"],
+                        "is_super_admin": target_access["is_super_admin"], "role": target_access["role"],
+                        "admin_permissions": target_access["admin_permissions"]})
         withdrawals = [tx for tx in wallet_transactions if tx.get("type") == "withdrawal"]
         return User360Out(profile=profile, balances=BalanceSummary(**totals), wallet_transactions=wallet_transactions,
                           clicks=clicks, order_claims=order_claims, withdrawal_requests=withdrawals, reviews=reviews,

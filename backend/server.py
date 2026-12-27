@@ -20,6 +20,7 @@ from claims import CLAIM_INDEXES, build_claims_router
 from wallet import build_wallet_router
 from admin_users import ADMIN_USER_INDEXES, assign_user_id, backfill_user_ids, build_admin_users_router, create_user, migrate_user_links
 from giftcards import GIFT_CARD_INDEXES, build_giftcard_router
+from rbac import ROLE_PERMISSION_INDEXES, RBAC, build_permissions_router, enrich_user_access
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel, Field, field_validator
 from pymongo import ASCENDING, DESCENDING, IndexModel
@@ -30,7 +31,6 @@ load_dotenv(ROOT_DIR / '.env')
 
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
 db = client[os.environ['DB_NAME']]
-ADMIN_PHONES = {p.strip() for p in os.environ.get('ADMIN_PHONES', '').split(',') if p.strip()}
 SUPER_ADMIN_PHONE = os.environ['SUPER_ADMIN_PHONE']
 
 INDEXES: dict[str, list[IndexModel]] = {
@@ -50,7 +50,8 @@ INDEXES: dict[str, list[IndexModel]] = {
 
 
 async def ensure_indexes() -> None:
-    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES, **ADMIN_USER_INDEXES, **GIFT_CARD_INDEXES}
+    indexes = {**INDEXES, **CATALOG_INDEXES, **AFFILIATE_INDEXES, **CLAIM_INDEXES, **ADMIN_USER_INDEXES,
+               **GIFT_CARD_INDEXES, **ROLE_PERMISSION_INDEXES}
     for collection, models in indexes.items():
         for model in models:
             try:
@@ -118,8 +119,7 @@ async def session_user(authorization: Optional[str] = Header(None)):
     user = await db.users.find_one({"phone": session["phone"]}, {"_id": 0})
     if not user:
         raise HTTPException(401, "Sign in required")
-    user["is_admin"] = user["phone"] in ADMIN_PHONES
-    return user
+    return await enrich_user_access(db, user, SUPER_ADMIN_PHONE)
 
 
 async def current_user(user=Depends(session_user)):
@@ -128,16 +128,9 @@ async def current_user(user=Depends(session_user)):
     return user
 
 
-async def admin_user(user=Depends(current_user)):
-    if not user["is_admin"]:
-        raise HTTPException(403, "Admin only")
-    return user
-
-
-async def super_admin_user(user=Depends(current_user)):
-    if user["phone"] != SUPER_ADMIN_PHONE or not user["is_admin"]:
-        raise HTTPException(403, "Super admin only")
-    return user
+rbac = RBAC(db, current_user, SUPER_ADMIN_PHONE)
+any_admin_user = rbac.any_admin()
+super_admin_user = rbac.super_admin()
 
 
 @api.post("/auth/otp/request")
@@ -177,6 +170,7 @@ async def verify_otp(body: OtpVerify):
     token = secrets.token_urlsafe(32)
     await db.sessions.insert_one({"token": token, "phone": body.phone, "created_at": now_iso()})
     user = await db.users.find_one({"phone": body.phone}, {"_id": 0})
+    await enrich_user_access(db, user, SUPER_ADMIN_PHONE)
     return {"token": token, "user": user_out(user)}
 
 
@@ -185,8 +179,9 @@ GENDERS = ("Female", "Male", "Other", "Prefer not to say")
 
 
 def user_out(user):
-    return {"user_id": user.get("user_id", ""), "phone": user["phone"], "is_admin": user["phone"] in ADMIN_PHONES,
-            "is_super_admin": user["phone"] == SUPER_ADMIN_PHONE,
+    return {"user_id": user.get("user_id", ""), "phone": user["phone"], "role": user.get("role", "user"),
+            "is_admin": bool(user.get("is_admin")), "is_super_admin": bool(user.get("is_super_admin")),
+            "admin_permissions": user.get("admin_permissions", {}),
             **{k: user.get(k, "") for k in PROFILE_FIELDS}, "age": user.get("age"),
             "profile_complete": bool(user.get("signup_completed_at")), "created_at": user.get("created_at")}
 
@@ -324,12 +319,12 @@ async def create_review(body: ReviewIn, user=Depends(current_user)):
 
 
 @api.get("/admin/reviews")
-async def admin_reviews(status: str = "pending", user=Depends(admin_user)):
+async def admin_reviews(status: str = "pending", user=Depends(rbac.require("reviews", "view"))):
     return await db.reviews.find({"status": status}, {"_id": 0}).sort("created_at", -1).to_list(200)
 
 
 @api.post("/admin/reviews/{review_id}/{action}")
-async def moderate_review(review_id: str, action: str, user=Depends(admin_user)):
+async def moderate_review(review_id: str, action: str, user=Depends(rbac.require("reviews", "edit"))):
     if action not in ("approve", "reject"):
         raise HTTPException(400, "Unknown action")
     status = "approved" if action == "approve" else "rejected"
@@ -412,7 +407,7 @@ async def get_brand_logo(brand_key: str):
 
 
 @api.post("/admin/brand-logos/{brand_key}")
-async def upload_brand_logo(brand_key: str, file: UploadFile = File(...), user=Depends(admin_user)):
+async def upload_brand_logo(brand_key: str, file: UploadFile = File(...), user=Depends(rbac.require("content", "edit"))):
     if brand_key not in SPOTLIGHT_KEYS:
         raise HTTPException(400, "Invalid brand")
     ext = LOGO_TYPES.get(file.content_type or "")
@@ -436,12 +431,13 @@ async def upload_brand_logo(brand_key: str, file: UploadFile = File(...), user=D
 
 
 app.include_router(api)
-app.include_router(build_catalog_router(db, admin_user))
-app.include_router(build_affiliate_router(db, current_user, admin_user))
-app.include_router(build_wallet_router(db, current_user, admin_user))
-app.include_router(build_claims_router(db, current_user, admin_user))
-app.include_router(build_admin_users_router(db, super_admin_user, ADMIN_PHONES))
-app.include_router(build_giftcard_router(db, current_user, admin_user))
+app.include_router(build_catalog_router(db, rbac))
+app.include_router(build_affiliate_router(db, current_user, rbac))
+app.include_router(build_wallet_router(db, current_user, rbac))
+app.include_router(build_claims_router(db, current_user, rbac))
+app.include_router(build_admin_users_router(db, rbac, SUPER_ADMIN_PHONE))
+app.include_router(build_giftcard_router(db, current_user, rbac))
+app.include_router(build_permissions_router(db, super_admin_user, SUPER_ADMIN_PHONE))
 
 app.add_middleware(
     CORSMiddleware,
@@ -457,6 +453,7 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 @app.on_event("startup")
 async def startup():
     await backfill_user_ids(db)
+    await db.users.update_one({"phone": SUPER_ADMIN_PHONE}, {"$set": {"role": "super_admin"}})
     app.state.index_task = asyncio.create_task(ensure_indexes())
     await seed_reviews()
     await seed_catalog(db)

@@ -16,7 +16,7 @@ const Text = ({ label, k, f, set, t, ph, span }) => (
     <input data-testid={`${t}-${k}`} value={f[k] ?? ""} placeholder={ph} onChange={(e) => set(k, e.target.value)} className={inputCls} /></label>
 );
 
-const SpotlightEditor = ({ item, onSaved, onDeleted }) => {
+const SpotlightEditor = ({ item, onSaved, onDeleted, readOnly }) => {
   const { brands, brandBySlug } = useCatalog();
   const [f, setF] = useState(() => Object.fromEntries(FIELDS.map((k) => [k, item[k] ?? ""])));
   const [busy, setBusy] = useState(false);
@@ -39,7 +39,7 @@ const SpotlightEditor = ({ item, onSaved, onDeleted }) => {
   };
 
   return (
-    <div data-testid={t} className="grid gap-6 rounded-3xl border border-[#E2DDD6] bg-white p-5 lg:grid-cols-[1.3fr_1fr]">
+    <fieldset disabled={readOnly} data-testid={t} className="grid gap-6 rounded-3xl border border-[#E2DDD6] bg-white p-5 lg:grid-cols-[1.3fr_1fr]">
       <div className="grid grid-cols-2 gap-3">
         <Text label="Name" k="partner" f={f} set={set} t={t} span />
         <Text label="Big value" k="value" f={f} set={set} t={t} ph={f.brand_slug ? "Blank = live brand rates" : "e.g. ₹1,200"} />
@@ -68,11 +68,11 @@ const SpotlightEditor = ({ item, onSaved, onDeleted }) => {
         </div>
       </div>
       <div><Lbl>Live preview</Lbl><div className="mt-2 max-w-sm"><OfferCard o={preview} /></div></div>
-    </div>
+    </fieldset>
   );
 };
 
-export default function SpotlightAdmin({ items, setItems }) {
+export default function SpotlightAdmin({ items, setItems, readOnly = false }) {
   const { refresh } = useCatalog();
   const [name, setName] = useState("");
   const add = async () => {
@@ -87,11 +87,11 @@ export default function SpotlightAdmin({ items, setItems }) {
   const deleted = (k) => { setItems(items.filter((x) => x.key !== k)); refresh(); };
   return (
     <div data-testid="admin-spotlight-tab" className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-3xl border border-dashed border-[#F7B282] bg-white p-4">
+      {!readOnly && <div className="flex flex-wrap items-center gap-2 rounded-3xl border border-dashed border-[#F7B282] bg-white p-4">
         <input data-testid="admin-spotlight-new-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="New offer name, e.g. HDFC Millennia" className={`${inputCls} mt-0 max-w-xs`} />
         <button data-testid="admin-spotlight-add" onClick={add} className="inline-flex items-center gap-1.5 rounded-full bg-[#2E936A] px-5 py-2.5 text-sm font-semibold text-white"><Plus className="h-4 w-4" />Add card</button>
-      </div>
-      {items.map((it) => <SpotlightEditor key={it.key} item={it} onSaved={saved} onDeleted={deleted} />)}
+      </div>}
+      {items.map((it) => <SpotlightEditor key={it.key} item={it} onSaved={saved} onDeleted={deleted} readOnly={readOnly} />)}
     </div>
   );
 }
