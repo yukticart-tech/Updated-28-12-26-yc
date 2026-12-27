@@ -1,3 +1,3 @@
 # Test credentials
 Auth = phone OTP (demo). POST /api/auth/otp/request returns demo_otp. Any 10-digit number starting 6-9.
-Admin = phones listed in backend/.env ADMIN_PHONES (currently empty).
+Admin phone = 9156968318. Sign in through the existing demo OTP flow; `/api/auth/otp/request` returns `demo_otp`.

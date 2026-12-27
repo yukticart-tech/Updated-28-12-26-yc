@@ -13,10 +13,10 @@ React 19 (CRA+craco, Tailwind, shadcn) · FastAPI + Motor/MongoDB · Emergent Ob
 - Wired the existing cashback CTA to `/go/:slug`; the redirect screen records the click and safely redirects to the backend-returned URL
 - Provisioned Emergent Object Storage and verified a storage upload/download round-trip for existing logo/media routes
 - Added quoted `ADMIN_PHONES` and `REACT_APP_WHATSAPP_NUMBER` placeholders; WhatsApp stays hidden until a valid number is supplied
+- Configured phone `9156968318` as the admin account
 - Focused verification passed: click endpoint no-link and happy paths, MongoDB click indexes/log record, browser CTA-to-redirect-screen flow, storage round-trip, API/frontend health
 
 ## Open items
-- P1: Replace `ADMIN_PHONES` placeholder with the confirmed 10-digit admin mobile number
 - P1: Add each brand's real HTTPS `trackier_url` in admin before enabling live redirects; currently no brand has one configured
 - P2: Replace `REACT_APP_WHATSAPP_NUMBER` placeholder with the support WhatsApp number (country code included)
 - P2: OTP is demo (returned in API response, no SMS)
